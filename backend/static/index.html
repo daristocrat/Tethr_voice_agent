@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tethr — Test Chat</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+  *{box-sizing:border-box;margin:0}
+  body{background:#141110;font-family:"Poppins",system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:20px}
+  .ph{width:380px;height:min(760px,92vh);border-radius:34px;padding:10px;background:linear-gradient(160deg,#2a2320,#0a0807);box-shadow:0 30px 70px -22px rgba(0,0,0,.7),0 0 0 1px rgba(255,255,255,.05) inset}
+  .scr{width:100%;height:100%;border-radius:26px;overflow:hidden;position:relative;display:flex;flex-direction:column;background:#100c0a}
+  .hdr{display:flex;align-items:center;gap:12px;padding:18px;background:linear-gradient(180deg,#1c1411,#140f0c);border-bottom:1px solid rgba(255,255,255,.06)}
+  .orb{width:38px;height:38px;border-radius:13px;background:radial-gradient(circle at 34% 30%,#FFC08A,#FF6A2C 50%,#E0201A);box-shadow:0 4px 12px -3px rgba(224,32,26,.6)}
+  .hname{font-weight:600;font-size:15px;color:#F4EEE7;letter-spacing:.3px}
+  .hstat{display:flex;align-items:center;gap:5px;font-size:11.5px;color:#FF7A45;font-weight:500}
+  .hstat::before{content:"";width:7px;height:7px;border-radius:50%;background:#FF6A2C}
+  .msgs{flex:1;overflow-y:auto;padding:18px 16px;display:flex;flex-direction:column;gap:12px}
+  .msgs::-webkit-scrollbar{width:4px}
+  .msgs::-webkit-scrollbar-thumb{background:rgba(255,255,255,.12);border-radius:2px}
+  .day{align-self:center;font-size:10px;font-weight:600;letter-spacing:1px;color:#7a6e63;text-transform:uppercase}
+  .b{max-width:82%;padding:12px 15px;font-size:14.5px;line-height:1.45;white-space:pre-wrap}
+  .ba{align-self:flex-start;background:linear-gradient(180deg,rgba(255,255,255,.07),rgba(255,255,255,.02));border:1px solid rgba(255,255,255,.07);border-radius:20px 20px 20px 6px;color:#EDE4DA}
+  .bu{align-self:flex-end;background:linear-gradient(135deg,#FF7A32,#F0261C);color:#fff;border-radius:20px 20px 6px 20px}
+  .typing{align-self:flex-start;background:linear-gradient(180deg,rgba(255,255,255,.07),rgba(255,255,255,.02));border:1px solid rgba(255,255,255,.07);border-radius:20px;padding:14px 16px;display:none;gap:5px}
+  .typing.on{display:flex}
+  .typing span{width:7px;height:7px;border-radius:50%;background:#FF6A2C;animation:blink 1.2s infinite}
+  .typing span:nth-child(2){animation-delay:.2s}
+  .typing span:nth-child(3){animation-delay:.4s}
+  @keyframes blink{0%,100%{opacity:.2}50%{opacity:1}}
+  .cmp{padding:10px 14px 18px;background:linear-gradient(0deg,#1c1411,#140f0c);border-top:1px solid rgba(255,255,255,.06)}
+  .cbar{display:flex;align-items:center;gap:10px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08);border-radius:24px;padding:7px 8px 7px 18px}
+  .cbar input{flex:1;background:none;border:none;outline:none;font:400 14.5px "Poppins",sans-serif;color:#EDE4DA}
+  .cbar input::placeholder{color:#8a7d72}
+  .send{width:40px;height:40px;border-radius:50%;background:linear-gradient(135deg,#FF7A32,#F0261C);border:none;color:#fff;font-size:18px;cursor:pointer;flex:none}
+  .send:disabled{opacity:.5;cursor:default}
+  .err{align-self:center;font-size:11px;color:#c96;text-align:center}
+  .micbtn{width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);cursor:pointer;flex:none;display:flex;align-items:center;justify-content:center}
+  .micbtn svg{width:16px;height:16px;fill:#EDE4DA}
+  /* ---- voice overlay ---- */
+  .voice{position:absolute;inset:0;display:none;flex-direction:column;z-index:50;background:radial-gradient(120% 78% at 50% 30%,#3a1a0d 0%,#1a100b 46%,#0b0807 100%)}
+  .voice.on{display:flex}
+  .voice.speaking{background:radial-gradient(120% 80% at 50% 20%,#45200f 0%,#1c110b 48%,#0b0807 100%)}
+  .vhdr{display:flex;align-items:center;justify-content:center;gap:8px;padding:22px}
+  .vdot{width:10px;height:10px;border-radius:50%;background:linear-gradient(135deg,#FF7A32,#F0261C);box-shadow:0 0 10px 1px rgba(255,90,40,.7)}
+  .vbrand{font-weight:300;font-size:14px;color:#F4EEE7;letter-spacing:4px}
+  .vmid{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center}
+  .orbwrap{position:relative;width:180px;height:180px;display:flex;align-items:center;justify-content:center}
+  .ring{position:absolute;inset:0;border-radius:50%;background:rgba(255,90,40,.3);animation:pulse 2.8s ease-out infinite}
+  .ring.r2{background:rgba(240,38,28,.22);animation-delay:1.4s}
+  .borb{width:138px;height:138px;border-radius:50%;background:radial-gradient(circle at 36% 30%,#FFC08A,#FF6A2C 46%,#E0201A);box-shadow:0 0 64px 8px rgba(255,74,30,.5),0 20px 44px -12px rgba(224,32,26,.6);animation:bob 3.4s ease-in-out infinite}
+  .vstat{margin-top:26px;font-size:11px;font-weight:600;letter-spacing:2.4px;text-transform:uppercase;color:#FF7A45}
+  .vcard{margin:0 18px;background:linear-gradient(180deg,rgba(255,255,255,.06),rgba(255,255,255,.015));border:1px solid rgba(255,150,90,.14);border-radius:20px;padding:14px 18px;min-height:74px}
+  .vlabel{font-size:9.5px;font-weight:600;letter-spacing:1.4px;color:#8a7d72;text-transform:uppercase;margin-bottom:8px}
+  .vtext{font-size:14px;line-height:1.5;color:#EDE4DA;max-height:96px;overflow-y:auto}
+  .vctl{display:flex;align-items:center;justify-content:center;padding:22px 0 28px}
+  .endbtn{width:72px;height:72px;border-radius:26px;background:linear-gradient(140deg,#FF7A32,#F0261C);box-shadow:0 14px 30px -6px rgba(240,38,28,.6);border:none;cursor:pointer;display:flex;align-items:center;justify-content:center}
+  .endbtn div{width:22px;height:22px;border-radius:6px;background:#fff}
+  @keyframes pulse{0%{transform:scale(.85);opacity:.55}70%{transform:scale(2.15);opacity:0}100%{opacity:0}}
+  @keyframes bob{0%,100%{transform:scale(1)}50%{transform:scale(1.055)}}
+  .vgender{display:flex;gap:4px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.07);border-radius:14px;padding:3px;margin:14px auto 0;width:max-content}
+  .vg{border:none;background:none;color:#9C8F84;font:600 12px "Poppins",sans-serif;padding:7px 18px;border-radius:11px;cursor:pointer}
+  .vg.on{background:linear-gradient(135deg,#FF7A32,#F0261C);color:#fff}
+  /* ---- sign-in gate ---- */
+  .auth{position:absolute;inset:0;z-index:80;display:flex;flex-direction:column;justify-content:center;gap:12px;padding:32px 26px;background:radial-gradient(120% 78% at 50% 24%,#3a1a0d 0%,#1a100b 48%,#0b0807 100%)}
+  .auth.hide{display:none}
+  .aorb{width:56px;height:56px;border-radius:19px;align-self:center;background:radial-gradient(circle at 34% 30%,#FFC08A,#FF6A2C 50%,#E0201A);box-shadow:0 10px 26px -6px rgba(224,32,26,.6);margin-bottom:6px}
+  .atitle{align-self:center;font-weight:300;font-size:16px;letter-spacing:5px;color:#F4EEE7}
+  .asub{align-self:center;text-align:center;font-size:12.5px;line-height:1.5;color:#9C8F84;margin-bottom:10px}
+  .afield{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:13px 16px;font:400 14px "Poppins",sans-serif;color:#EDE4DA;outline:none;width:100%}
+  .afield:focus{border-color:rgba(255,122,50,.5)}
+  .afield::placeholder{color:#8a7d72}
+  .abtn{background:linear-gradient(135deg,#FF7A32,#F0261C);border:none;border-radius:14px;padding:14px;font:600 14px "Poppins",sans-serif;color:#fff;cursor:pointer;margin-top:4px}
+  .abtn:disabled{opacity:.55;cursor:default}
+  .alink{align-self:center;font-size:12px;color:#FF7A45;cursor:pointer;padding:6px}
+  .amsg{align-self:center;text-align:center;font-size:11.5px;line-height:1.5;color:#c96;min-height:16px}
+  .amsg.ok{color:#7FB88A}
+  .signout{margin-left:auto;background:none;border:none;color:#8a7d72;font:500 11px "Poppins",sans-serif;cursor:pointer;padding:6px}
+</style>
+</head>
+<body>
+<div class="ph"><div class="scr">
+  <div class="hdr">
+    <div class="orb"></div>
+    <div>
+      <div class="hname">Tethr</div>
+      <div class="hstat" id="hstat">Knows your profile · online</div>
+    </div>
+    <button class="signout" id="signout">Sign out</button>
+  </div>
+  <div class="msgs" id="msgs"><div class="day">Today</div></div>
+  <div class="cmp"><div class="cbar">
+    <input id="inp" placeholder="Message Tethr…" autocomplete="off">
+    <button class="micbtn" id="micbtn" title="Voice mode"><svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg></button>
+    <button class="send" id="send">↑</button>
+  </div></div>
+
+  <div class="voice" id="voice">
+    <div class="vhdr"><div class="vdot"></div><div class="vbrand">TETHR</div></div>
+    <div class="vgender">
+      <button class="vg on" id="vgF">Female</button>
+      <button class="vg" id="vgM">Male</button>
+    </div>
+    <div class="vmid">
+      <div class="orbwrap"><div class="ring"></div><div class="ring r2"></div><div class="borb"></div></div>
+      <div class="vstat" id="vstat">Connecting…</div>
+    </div>
+    <div class="vcard">
+      <div class="vlabel" id="vlabel">Live transcript</div>
+      <div class="vtext" id="vtext">Setting up your voice session…</div>
+    </div>
+    <div class="vctl"><button class="endbtn" id="endbtn" title="End voice"><div></div></button></div>
+  </div>
+
+  <div class="auth" id="auth">
+    <div class="aorb"></div>
+    <div class="atitle">TETHR</div>
+    <div class="asub" id="asub">Sign in and Tethr picks up where you left off.</div>
+    <input class="afield" id="aemail" type="email" placeholder="you@example.com" autocomplete="email">
+    <input class="afield" id="apw" type="password" placeholder="Password" autocomplete="current-password">
+    <button class="abtn" id="abtn">Sign in</button>
+    <div class="alink" id="atoggle">New here? Create an account</div>
+    <div class="amsg" id="amsg"></div>
+  </div>
+</div></div>
+<audio id="remoteAudio" autoplay></audio>
+<script>
+/* ================= AUTH =================
+ * There is no USER_ID here any more. The backend derives identity from the
+ * access token, so the only thing the client holds is a Supabase session.
+ * Talking to Supabase Auth over plain fetch rather than pulling in supabase-js
+ * keeps this page dependency-free — the cost is handling refresh by hand,
+ * which is the ensureFreshToken/refresh pair below.
+ */
+const AUTH_KEY = 'tethr_session';
+let cfg = null;
+let session = null;   // {access_token, refresh_token, expires_at}
+let signingUp = false;
+
+const authEl = document.getElementById('auth');
+const aemail = document.getElementById('aemail');
+const apw = document.getElementById('apw');
+const abtn = document.getElementById('abtn');
+const atoggle = document.getElementById('atoggle');
+const amsg = document.getElementById('amsg');
+const asub = document.getElementById('asub');
+
+function authMsg(text, ok) {
+  amsg.textContent = text || '';
+  amsg.classList.toggle('ok', !!ok);
+}
+
+function storeSession(s) {
+  if (s && s.access_token) {
+    session = {
+      access_token: s.access_token,
+      refresh_token: s.refresh_token,
+      expires_at: Date.now() + ((s.expires_in || 3600) * 1000),
+    };
+    localStorage.setItem(AUTH_KEY, JSON.stringify(session));
+  } else {
+    session = null;
+    localStorage.removeItem(AUTH_KEY);
+  }
+}
+
+function restoreSession() {
+  try { session = JSON.parse(localStorage.getItem(AUTH_KEY)) || null; } catch (_) { session = null; }
+}
+
+async function supaAuth(path, body) {
+  const r = await fetch(cfg.supabase_url.replace(/\/$/, '') + '/auth/v1/' + path, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', apikey: cfg.supabase_anon_key,
+              Authorization: 'Bearer ' + cfg.supabase_anon_key},
+    body: JSON.stringify(body),
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.msg || data.error_description || data.message || ('HTTP ' + r.status));
+  return data;
+}
+
+async function refresh() {
+  if (!session || !session.refresh_token) return false;
+  try {
+    storeSession(await supaAuth('token?grant_type=refresh_token', {refresh_token: session.refresh_token}));
+    return true;
+  } catch (_) {
+    storeSession(null);
+    return false;
+  }
+}
+
+async function ensureFreshToken() {
+  // Refresh a minute early rather than waiting for a 401 mid-conversation.
+  if (session && session.expires_at - Date.now() < 60000) await refresh();
+}
+
+async function authFetch(url, opts) {
+  opts = opts || {};
+  if (!session) throw new Error('Not signed in');
+  await ensureFreshToken();
+  const headers = Object.assign({}, opts.headers, {Authorization: 'Bearer ' + session.access_token});
+  let r = await fetch(url, Object.assign({}, opts, {headers}));
+  if (r.status === 401 && await refresh()) {
+    headers.Authorization = 'Bearer ' + session.access_token;
+    r = await fetch(url, Object.assign({}, opts, {headers}));
+  }
+  if (r.status === 401) { showAuth('Session expired — please sign in again.'); throw new Error('Session expired'); }
+  return r;
+}
+
+function showAuth(message) {
+  storeSession(null);
+  authEl.classList.remove('hide');
+  authMsg(message || '');
+}
+
+async function enterApp() {
+  authEl.classList.add('hide');
+  msgs.querySelectorAll('.b').forEach(el => el.remove());
+  await loadHistory();
+  inp.focus();
+}
+
+function setMode(toSignUp) {
+  signingUp = toSignUp;
+  abtn.textContent = signingUp ? 'Create account' : 'Sign in';
+  atoggle.textContent = signingUp ? 'Already have an account? Sign in' : 'New here? Create an account';
+  asub.textContent = signingUp
+    ? 'Create an account and Tethr starts learning what suits you.'
+    : 'Sign in and Tethr picks up where you left off.';
+  apw.setAttribute('autocomplete', signingUp ? 'new-password' : 'current-password');
+  authMsg('');
+}
+
+async function submitAuth() {
+  const email = aemail.value.trim(), password = apw.value;
+  if (!email || !password) return authMsg('Email and password, please.');
+  if (signingUp && password.length < 8) return authMsg('Use at least 8 characters.');
+  abtn.disabled = true;
+  authMsg(signingUp ? 'Creating your account…' : 'Signing in…');
+  try {
+    if (signingUp) {
+      const out = await supaAuth('signup', {email, password});
+      if (out.access_token) { storeSession(out); await enterApp(); }
+      else {
+        // Project has email confirmation on: no session until they click it.
+        setMode(false);
+        authMsg('Check your email to confirm, then sign in.', true);
+      }
+    } else {
+      storeSession(await supaAuth('token?grant_type=password', {email, password}));
+      await enterApp();
+    }
+  } catch (e) {
+    authMsg(e.message);
+  } finally {
+    abtn.disabled = false;
+  }
+}
+
+abtn.addEventListener('click', submitAuth);
+atoggle.addEventListener('click', () => setMode(!signingUp));
+apw.addEventListener('keydown', e => { if (e.key === 'Enter') submitAuth(); });
+aemail.addEventListener('keydown', e => { if (e.key === 'Enter') apw.focus(); });
+document.getElementById('signout').addEventListener('click', () => {
+  if (pc) endVoice();
+  showAuth('Signed out.');
+});
+
+async function boot() {
+  try {
+    cfg = await (await fetch('/config')).json();
+  } catch (_) {
+    return showAuth('Cannot reach the server.');
+  }
+  if (!cfg.supabase_anon_key) {
+    return showAuth('Server is missing SUPABASE_ANON_KEY — set it and restart.');
+  }
+  restoreSession();
+  if (session && await refresh()) await enterApp();
+  else showAuth('');
+}
+
+const msgs = document.getElementById('msgs');
+const inp = document.getElementById('inp');
+const send = document.getElementById('send');
+
+const typing = document.createElement('div');
+typing.className = 'typing';
+typing.innerHTML = '<span></span><span></span><span></span>';
+
+function bubble(role, text) {
+  const d = document.createElement('div');
+  d.className = 'b ' + (role === 'user' ? 'bu' : 'ba');
+  d.textContent = text;
+  msgs.appendChild(d);
+  msgs.scrollTop = msgs.scrollHeight;
+}
+
+function note(text) {
+  const d = document.createElement('div');
+  d.className = 'err';
+  d.textContent = text;
+  msgs.appendChild(d);
+  msgs.scrollTop = msgs.scrollHeight;
+}
+
+async function loadHistory() {
+  try {
+    const r = await authFetch('/conversation?limit=50');
+    if (!r.ok) throw new Error(await r.text());
+    const data = await r.json();
+    for (const m of data.messages) bubble(m.role, m.content);
+  } catch (e) {
+    note('Could not load history: ' + e.message);
+  }
+}
+
+async function sendMsg() {
+  const text = inp.value.trim();
+  if (!text || send.disabled) return;
+  inp.value = '';
+  bubble('user', text);
+  send.disabled = true;
+  msgs.appendChild(typing);
+  typing.classList.add('on');
+  msgs.scrollTop = msgs.scrollHeight;
+  try {
+    const r = await authFetch('/chat', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({message: text}),
+    });
+    if (!r.ok) throw new Error((await r.json()).detail || r.status);
+    const data = await r.json();
+    typing.classList.remove('on');
+    bubble('assistant', data.reply);
+  } catch (e) {
+    typing.classList.remove('on');
+    note('Error: ' + e.message);
+  } finally {
+    send.disabled = false;
+    inp.focus();
+  }
+}
+
+send.addEventListener('click', sendMsg);
+inp.addEventListener('keydown', e => { if (e.key === 'Enter') sendMsg(); });
+
+/* ================= VOICE MODE (OpenAI Realtime over WebRTC) ================= */
+const voiceEl = document.getElementById('voice');
+const vstat = document.getElementById('vstat');
+const vlabel = document.getElementById('vlabel');
+const vtext = document.getElementById('vtext');
+let pc = null, dc = null, micStream = null;
+let voiceGender = localStorage.getItem('tethr_voice') || 'female';
+
+function paintGenderToggle() {
+  document.getElementById('vgF').classList.toggle('on', voiceGender === 'female');
+  document.getElementById('vgM').classList.toggle('on', voiceGender === 'male');
+}
+
+async function setGender(g) {
+  if (g === voiceGender) return;
+  voiceGender = g;
+  localStorage.setItem('tethr_voice', g);
+  paintGenderToggle();
+  // Voice is fixed per session — if we're mid-call, reconnect with the new one.
+  if (pc) {
+    teardownCall();
+    await startVoice();
+  }
+}
+
+function teardownCall() {
+  if (dc) { try { dc.close(); } catch (_) {} dc = null; }
+  if (pc) { try { pc.close(); } catch (_) {} pc = null; }
+  if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; }
+}
+
+function setVoiceState(state, label, text) {
+  voiceEl.classList.toggle('speaking', state === 'speaking');
+  vstat.textContent = state === 'speaking' ? 'Tethr is speaking' : label || 'Listening';
+  if (text !== undefined) vtext.textContent = text;
+}
+
+async function saveTranscript(role, content) {
+  try {
+    await authFetch('/voice/transcript', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({role, content}),
+    });
+  } catch (_) {}
+}
+
+async function runTool(name, args, callId) {
+  try {
+    await authFetch('/voice/tool', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({name, arguments: args}),
+    });
+  } catch (_) {}
+  dc.send(JSON.stringify({
+    type: 'conversation.item.create',
+    item: {type: 'function_call_output', call_id: callId, output: 'ok'},
+  }));
+  dc.send(JSON.stringify({type: 'response.create'}));
+}
+
+function handleEvent(ev) {
+  switch (ev.type) {
+    case 'conversation.item.input_audio_transcription.completed':
+      if (ev.transcript && ev.transcript.trim()) {
+        vlabel.textContent = 'You said';
+        vtext.textContent = '"' + ev.transcript.trim() + '"';
+        saveTranscript('user', ev.transcript.trim());
+      }
+      break;
+    case 'response.output_audio_transcript.done':
+      if (ev.transcript && ev.transcript.trim()) {
+        vlabel.textContent = 'Tethr';
+        vtext.textContent = '"' + ev.transcript.trim() + '"';
+        saveTranscript('assistant', ev.transcript.trim());
+      }
+      break;
+    case 'output_audio_buffer.started':
+      setVoiceState('speaking');
+      break;
+    case 'output_audio_buffer.stopped':
+      setVoiceState('listening');
+      break;
+    case 'response.done':
+      for (const item of (ev.response && ev.response.output) || []) {
+        if (item.type === 'function_call') {
+          runTool(item.name, JSON.parse(item.arguments || '{}'), item.call_id);
+        }
+      }
+      break;
+    case 'error':
+      setVoiceState('listening', 'Error', (ev.error && ev.error.message) || 'Something went wrong.');
+      break;
+  }
+}
+
+async function startVoice() {
+  voiceEl.classList.add('on');
+  setVoiceState('listening', 'Connecting…', 'Setting up your voice session…');
+  try {
+    const sess = await authFetch('/voice/session', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({voice: voiceGender}),
+    });
+    if (!sess.ok) throw new Error((await sess.json()).detail || sess.status);
+    const {client_secret, model} = await sess.json();
+
+    micStream = await navigator.mediaDevices.getUserMedia({audio: true});
+    pc = new RTCPeerConnection();
+    pc.ontrack = e => { document.getElementById('remoteAudio').srcObject = e.streams[0]; };
+    micStream.getTracks().forEach(t => pc.addTrack(t, micStream));
+
+    dc = pc.createDataChannel('oai-events');
+    dc.onmessage = e => { try { handleEvent(JSON.parse(e.data)); } catch (_) {} };
+
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    const sdpRes = await fetch('https://api.openai.com/v1/realtime/calls?model=' + model, {
+      method: 'POST',
+      headers: {'Authorization': 'Bearer ' + client_secret, 'Content-Type': 'application/sdp'},
+      body: offer.sdp,
+    });
+    if (!sdpRes.ok) throw new Error('Realtime connect failed: ' + sdpRes.status);
+    await pc.setRemoteDescription({type: 'answer', sdp: await sdpRes.text()});
+
+    setVoiceState('listening', 'Listening', 'Say something — Tethr is listening…');
+  } catch (e) {
+    setVoiceState('listening', 'Error', e.message);
+  }
+}
+
+function endVoice() {
+  teardownCall();
+  voiceEl.classList.remove('on');
+  // Tell the backend the call is over so it refreshes the memory highlight now
+  // rather than waiting for the message threshold. Not in teardownCall(), which
+  // also runs when switching voice mid-call — that isn't the end of a session.
+  authFetch('/voice/session/end', {method: 'POST'}).catch(() => {});
+  // Pull in whatever the voice session saved so chat history stays in sync.
+  msgs.querySelectorAll('.b').forEach(el => el.remove());
+  loadHistory();
+}
+
+setMode(false);
+boot();
+
+document.getElementById('micbtn').addEventListener('click', startVoice);
+document.getElementById('endbtn').addEventListener('click', endVoice);
+document.getElementById('vgF').addEventListener('click', () => setGender('female'));
+document.getElementById('vgM').addEventListener('click', () => setGender('male'));
+paintGenderToggle();
+</script>
+</body>
+</html>

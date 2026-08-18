@@ -1,0 +1,38 @@
+# Render Blueprint: New > Blueprint, point it at this repo, and the service
+# below is created as described. The alternative — New > Web Service — works
+# too, but then every field here becomes something you type by hand.
+services:
+  - type: web
+    name: tethr
+    runtime: docker
+    # Free instances sleep after 15 minutes idle and cold-start in roughly a
+    # minute. That is survivable here because the spoken conversation runs
+    # browser-to-OpenAI over WebRTC; this container only mints the session
+    # token and stores transcripts, so it is never in the audio path. Move to
+    # "starter" when the first-request delay stops being acceptable.
+    plan: free
+    region: oregon
+    dockerfilePath: ./Dockerfile
+    # Unauthenticated on purpose so the platform can poll it.
+    healthCheckPath: /health
+    envVars:
+      # sync: false means Render prompts for the value on first deploy and
+      # keeps it in its own encrypted store. Secrets must never gain a `value:`
+      # line here — this file is committed.
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_KEY
+        sync: false
+      # Public by design, but still prompted rather than hardcoded so one repo
+      # can back more than one Supabase project.
+      - key: SUPABASE_ANON_KEY
+        sync: false
+      # Non-secret, so they live in the repo and deploy identically every time.
+      - key: OPENAI_MODEL
+        value: gpt-5.5
+      - key: OPENAI_REALTIME_MODEL
+        value: gpt-realtime-2.1
+      - key: OPENAI_REALTIME_VOICE
+        value: marin

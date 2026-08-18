@@ -1,0 +1,13 @@
+# Pinned so a deploy builds the same thing twice. Bump deliberately.
+fastapi==0.140.0
+uvicorn[standard]==0.51.0
+supabase==2.31.0
+openai==2.48.0
+python-dotenv==1.2.2
+pydantic==2.13.4
+httpx==0.28.1
+
+# Access-token verification (auth.py). cryptography is what lets PyJWT handle
+# the ES256 keys Supabase signs with — PyJWT alone can't.
+PyJWT==2.13.0
+cryptography==49.0.0
