@@ -1,7 +1,13 @@
 from datetime import datetime, timezone
 from pathlib import Path
 
-from services import conversation_service, memory_service, openai_service, profile_service
+from services import (
+    conversation_service,
+    memory_service,
+    openai_service,
+    profile_service,
+    voice_budget,
+)
 
 _BASE_PROMPT_PATH = Path(__file__).resolve().parent.parent / "prompts" / "system_prompt.txt"
 
@@ -92,7 +98,7 @@ def handle_chat_message(user_id: str, message: str) -> str:
     return reply
 
 
-def build_voice_instructions(user_id: str) -> str:
+def build_voice_instructions(user_id: str, seconds_left: int | None = None) -> str:
     """Instructions for a realtime voice session. The realtime model has no
     separate message history, so recent conversation is inlined as text."""
     profile = profile_service.get_profile(user_id)
@@ -110,4 +116,20 @@ def build_voice_instructions(user_id: str) -> str:
         "\n## Voice call\nYou are on a live voice call right now. Speak your replies "
         "— short, natural, and warm. Never spell out URLs, IDs, or symbols.\n"
     )
+    # Telling the model the shape of the limit up front, while forbidding it
+    # from acting on it, is what makes the eventual goodbye land as a small
+    # practical fact rather than an abrupt announcement: it has the context
+    # before it needs it, and is told plainly not to use it yet.
+    if voice_budget.enabled() and seconds_left is not None:
+        prompt += (
+            "\n## Time\nThere is about "
+            f"{voice_budget.humanise(seconds_left)} of talking time left in "
+            "this user's day. That is Tethr's own daily limit, not a judgement "
+            "about them or about the conversation, and not a reason to hurry. "
+            "Do not mention it, do not count down, and do not pace the "
+            "conversation around it. You will be sent a note when it is time "
+            "to start winding down, and another when it is time to say "
+            "goodbye. Until one of those arrives, talk as though the time were "
+            "unlimited.\n"
+        )
     return prompt

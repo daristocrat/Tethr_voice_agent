@@ -73,7 +73,12 @@ and acts on **that** user. There is no `user_id` parameter anywhere — see
   lets the model call `update_profile` / `save_memory` / `delete_memory` as
   needed, saves both sides of the exchange, returns the reply.
 - `GET /conversation?limit=50` — recent messages, chat and voice interleaved.
-- `POST /voice/session` — mints an ephemeral Realtime token for WebRTC.
+- `POST /voice/session` — mints an ephemeral Realtime token for WebRTC, and
+  refuses if the caller has already spent today's talking time. Returns a
+  `budget` block the client runs its countdown from.
+- `POST /voice/heartbeat` — called on a timer while a call is live. Accrues
+  the elapsed interval against the caller's daily allowance on the server's
+  clock and returns what is left. See [Voice talk-time](#voice-talk-time).
 - `POST /voice/transcript` — one spoken turn. The Realtime model streams
   straight to OpenAI, so this is the only point at which a voice conversation
   reaches the database. A voice client that doesn't call this records nothing.
@@ -106,11 +111,54 @@ and a stray `user_id` in the body is ignored. Run it after touching `auth.py`.
 Money is bounded separately — see [`rate_limit.py`](backend/rate_limit.py).
 Auth stops strangers; rate limits stop one signed-in account running up the
 OpenAI bill. Per instance only; the caveat is documented there and in
-[DEPLOY.md](DEPLOY.md).
+[DEPLOY.md](DEPLOY.md). The daily voice allowance is the deliberate
+exception — it lives in Postgres, for the reason in
+[Voice talk-time](#voice-talk-time).
 
 `GET /profile` and manual memory add/delete endpoints are natural next
 additions (the services already exist) but weren't added until there's a real
 client asking for them.
+
+## Voice talk-time
+
+Each user gets a daily allowance of spoken minutes, five by default, and a call
+ends by being *ended* rather than cut off. With a minute left the agent is sent
+a note telling it to stop opening new topics; at zero it is told to say goodbye
+in its own words, and the connection closes once it has. The words are the
+model's, so the ending sounds like the rest of the conversation instead of like
+a system message.
+
+Three things about where the pieces live, each of which is the answer to a way
+of getting this wrong:
+
+- **The total is in Postgres, not in `rate_limit.py`.** Those counters are a
+  dict in process memory, which is right for "60 messages an hour" and wrong
+  for anything measured in days: the process restarts, and on a host that
+  sleeps when idle an in-memory daily counter resets several times a day. A day
+  outlives a process, so the total has to outlive it too.
+- **The server owns the clock.** Audio goes browser-to-OpenAI over WebRTC, so
+  nothing here can watch a call happen. The browser heartbeats, and the server
+  accrues each interval against its *own* clock — so the number the client
+  believes never becomes the number that gets charged. A single beat is capped,
+  which means a backgrounded tab whose timers the browser throttled is
+  under-charged rather than billed for the whole gap.
+- **The gate is the token, not the timer.** `POST /voice/session` checks the
+  stored total before minting anything, so the wind-down is a courtesy layered
+  on enforcement rather than being the enforcement. The honest limitation: a
+  modified client can overstay one call by not sending heartbeats. It cannot
+  start another one. That trade-off, and why closing it properly costs every
+  call the latency WebRTC exists to avoid, is recorded at the bottom of
+  [`voice_budget.py`](backend/services/voice_budget.py).
+
+Tunable through `TETHR_VOICE_SECONDS_PER_DAY` and its neighbours in
+`.env.example`; `0` turns the feature off entirely, client timer included.
+`TETHR_BUDGET_UTC_OFFSET_MINUTES` decides which midnight counts as tomorrow —
+worth setting, since "see you tomorrow" is a promise about a date.
+
+[`backend/test_voice_budget.py`](backend/test_voice_budget.py) covers the
+arithmetic offline and for free: the first beat with nothing to measure from, a
+tab that was backgrounded for ten minutes, a process that restarted mid-call,
+and the clamp that keeps the remainder off the wrong side of zero.
 
 ## Memory
 
@@ -142,6 +190,7 @@ backend/
   auth.py                Verifies the Supabase token, yields the user id
   rate_limit.py          Per-user ceilings on the endpoints that cost money
   test_auth.py           Asserts identity is enforced (run after auth changes)
+  test_voice_budget.py   Daily talk-time arithmetic (offline, no cost)
   routes/                HTTP layer (chat.py, voice.py, memory.py)
   services/               Business logic
     tethr_agent.py         Orchestrates a single chat turn
@@ -151,9 +200,11 @@ backend/
     reflection_service.py  Conversation -> memory, on a threshold
     conversation_service.py
     realtime_service.py    Ephemeral Realtime sessions for voice
+    voice_budget.py        Daily spoken-minutes allowance + wind-down
   database/
     supabase_client.py
     schema.sql             Complete database build — run this one file
+    add_voice_usage.sql    Section 13 alone, for an existing database
   models/                 Pydantic request/response + row models
   prompts/
     system_prompt.txt      Base agent instructions

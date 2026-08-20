@@ -63,6 +63,8 @@
   .vgender{display:flex;gap:4px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.07);border-radius:14px;padding:3px;margin:14px auto 0;width:max-content}
   .vg{border:none;background:none;color:#9C8F84;font:600 12px "Poppins",sans-serif;padding:7px 18px;border-radius:11px;cursor:pointer}
   .vg.on{background:linear-gradient(135deg,#FF7A32,#F0261C);color:#fff}
+  .vbudget{margin-left:4px;font:600 10px "Poppins",sans-serif;letter-spacing:1.6px;color:#9C8F84;border:1px solid rgba(255,255,255,.09);border-radius:999px;padding:4px 9px}
+  .vbudget.warn{color:#fff;border-color:transparent;background:linear-gradient(135deg,#FF7A32,#F0261C)}
   /* ---- sign-in gate ---- */
   .auth{position:absolute;inset:0;z-index:80;display:flex;flex-direction:column;justify-content:center;gap:12px;padding:32px 26px;background:radial-gradient(120% 78% at 50% 24%,#3a1a0d 0%,#1a100b 48%,#0b0807 100%)}
   .auth.hide{display:none}
@@ -98,7 +100,7 @@
   </div></div>
 
   <div class="voice" id="voice">
-    <div class="vhdr"><div class="vdot"></div><div class="vbrand">TETHR</div></div>
+    <div class="vhdr"><div class="vdot"></div><div class="vbrand">TETHR</div><div class="vbudget" id="vbudget"></div></div>
     <div class="vgender">
       <button class="vg on" id="vgF">Female</button>
       <button class="vg" id="vgM">Male</button>
@@ -357,6 +359,14 @@ const vstat = document.getElementById('vstat');
 const vlabel = document.getElementById('vlabel');
 const vtext = document.getElementById('vtext');
 let pc = null, dc = null, micStream = null;
+// Daily talk-time state. `budget` is whatever the server last told us;
+// `remaining` is ticked down locally between heartbeats purely so the
+// display moves every second, and is overwritten by the server on each
+// beat. The server owns the number; this is a readout of it.
+let budget = null, remaining = 0;
+let tickTimer = null, beatTimer = null, farewellTimer = null;
+let wrapupSent = false, farewellSent = false, farewellSpoke = false, finished = false;
+let speaking = false, pendingResponse = false;
 let voiceGender = localStorage.getItem('tethr_voice') || 'female';
 
 function paintGenderToggle() {
@@ -377,6 +387,9 @@ async function setGender(g) {
 }
 
 function teardownCall() {
+  stopBudgetTimers();
+  speaking = false;
+  pendingResponse = false;
   if (dc) { try { dc.close(); } catch (_) {} dc = null; }
   if (pc) { try { pc.close(); } catch (_) {} pc = null; }
   if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; }
@@ -386,6 +399,109 @@ function setVoiceState(state, label, text) {
   voiceEl.classList.toggle('speaking', state === 'speaking');
   vstat.textContent = state === 'speaking' ? 'Tethr is speaking' : label || 'Listening';
   if (text !== undefined) vtext.textContent = text;
+}
+
+function fmtLeft(sec) {
+  const m = Math.floor(Math.max(sec, 0) / 60), r = Math.max(sec, 0) % 60;
+  return m + ':' + String(r).padStart(2, '0');
+}
+
+function paintBudget() {
+  const el = document.getElementById('vbudget');
+  if (!budget || !budget.limit_seconds) { el.textContent = ''; el.classList.remove('warn'); return; }
+  el.textContent = fmtLeft(remaining) + ' LEFT';
+  el.classList.toggle('warn', remaining <= budget.wrapup_seconds);
+}
+
+// Puts a note into the conversation as a system turn and asks for a spoken
+// response. The model treats it as context, not as something the user said.
+//
+// The wait-for-silence part matters: firing response.create while Tethr is
+// mid-sentence cuts it off mid-word, which is a strange thing to happen right
+// before a warm goodbye. If it is talking we queue, and the handler for
+// output_audio_buffer.stopped fires the request instead.
+function steer(text) {
+  if (!dc || dc.readyState !== 'open') return;
+  dc.send(JSON.stringify({
+    type: 'conversation.item.create',
+    item: {type: 'message', role: 'system', content: [{type: 'input_text', text: text}]},
+  }));
+  if (speaking) pendingResponse = true;
+  else dc.send(JSON.stringify({type: 'response.create'}));
+}
+
+function sendWrapup() {
+  if (wrapupSent) return;
+  wrapupSent = true;
+  steer('[Tethr system note, not spoken by the user] Under a minute of this '
+    + "user's daily talking time is left. Start bringing the conversation to a "
+    + 'natural close: finish the thought you are on, and do not open a new '
+    + 'topic or ask a question that needs a long answer. Say nothing about time '
+    + 'or limits yet.');
+}
+
+function sendFarewell() {
+  if (farewellSent) return;
+  farewellSent = true;
+  paintBudget();
+  const mins = Math.max(Math.round((budget && budget.limit_seconds ? budget.limit_seconds : 300) / 60), 1);
+  steer('[Tethr system note, not spoken by the user] The daily voice limit has '
+    + 'now been reached. Say goodbye, in your own words, in one or two short '
+    + 'sentences: that the two of you have been talking for about ' + mins
+    + ' minutes, that there is a daily limit on voice for the moment, that you '
+    + 'have enjoyed it, and that you will pick this up tomorrow. Warm and light '
+    + 'rather than apologetic, and do not explain why the limit exists. Then '
+    + 'stop talking.');
+  // Backstop. If the goodbye never arrives - a closed data channel, a model
+  // that stays silent - the call still ends instead of billing on in silence.
+  farewellTimer = setTimeout(finishForToday, (budget && budget.farewell_seconds ? budget.farewell_seconds : 25) * 1000);
+}
+
+function finishForToday() {
+  if (finished) return;
+  finished = true;
+  const mins = Math.max(Math.round((budget && budget.limit_seconds ? budget.limit_seconds : 300) / 60), 1);
+  endVoice();
+  note("That is today's " + mins + " minutes of voice used up. Text chat still works, and voice is back tomorrow.");
+}
+
+function tick() {
+  if (!budget || !budget.limit_seconds) return;
+  remaining = Math.max(remaining - 1, 0);
+  paintBudget();
+  if (remaining <= 0) { sendFarewell(); return; }
+  if (!wrapupSent && remaining <= budget.wrapup_seconds) sendWrapup();
+}
+
+// The server measures the interval on its own clock, so this both reports in
+// and corrects whatever drift the local countdown has picked up.
+async function heartbeat() {
+  try {
+    const r = await authFetch('/voice/heartbeat', {method: 'POST'});
+    if (!r.ok) return;
+    const d = await r.json();
+    if (d && d.budget && d.budget.limit_seconds) {
+      budget = d.budget;
+      if (!farewellSent) remaining = d.budget.remaining_seconds;
+      paintBudget();
+    }
+  } catch (_) {}
+}
+
+function startBudgetTimers() {
+  stopBudgetTimers();
+  wrapupSent = false; farewellSent = false; farewellSpoke = false; finished = false;
+  if (!budget || !budget.limit_seconds) { paintBudget(); return; }
+  remaining = budget.remaining_seconds;
+  paintBudget();
+  tickTimer = setInterval(tick, 1000);
+  beatTimer = setInterval(heartbeat, Math.max(budget.heartbeat_seconds, 5) * 1000);
+}
+
+function stopBudgetTimers() {
+  if (tickTimer) { clearInterval(tickTimer); tickTimer = null; }
+  if (beatTimer) { clearInterval(beatTimer); beatTimer = null; }
+  if (farewellTimer) { clearTimeout(farewellTimer); farewellTimer = null; }
 }
 
 async function saveTranscript(role, content) {
@@ -430,10 +546,21 @@ function handleEvent(ev) {
       }
       break;
     case 'output_audio_buffer.started':
+      speaking = true;
+      if (farewellSent) farewellSpoke = true;
       setVoiceState('speaking');
       break;
     case 'output_audio_buffer.stopped':
+      speaking = false;
       setVoiceState('listening');
+      // The goodbye has been spoken, so there is nothing left to stay open for.
+      if (farewellSent && farewellSpoke) { finishForToday(); break; }
+      // A steer that arrived mid-sentence waited for this moment rather than
+      // talking over Tethr.
+      if (pendingResponse && dc && dc.readyState === 'open') {
+        pendingResponse = false;
+        dc.send(JSON.stringify({type: 'response.create'}));
+      }
       break;
     case 'response.done':
       for (const item of (ev.response && ev.response.output) || []) {
@@ -457,8 +584,17 @@ async function startVoice() {
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({voice: voiceGender}),
     });
+    // Out of time for today is a normal outcome, not an error to shout about.
+    if (sess.status === 429) {
+      const d = await sess.json().catch(() => ({}));
+      voiceEl.classList.remove('on');
+      note(d.detail || 'No voice time left today.');
+      return;
+    }
     if (!sess.ok) throw new Error((await sess.json()).detail || sess.status);
-    const {client_secret, model} = await sess.json();
+    const sdata = await sess.json();
+    const {client_secret, model} = sdata;
+    budget = sdata.budget || null;
 
     micStream = await navigator.mediaDevices.getUserMedia({audio: true});
     pc = new RTCPeerConnection();
@@ -479,6 +615,7 @@ async function startVoice() {
     await pc.setRemoteDescription({type: 'answer', sdp: await sdpRes.text()});
 
     setVoiceState('listening', 'Listening', 'Say something — Tethr is listening…');
+    startBudgetTimers();
   } catch (e) {
     setVoiceState('listening', 'Error', e.message);
   }

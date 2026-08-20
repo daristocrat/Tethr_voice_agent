@@ -28,7 +28,11 @@ If you'd rather not open signup at all, leave confirmation on and create users
 yourself in the dashboard under Authentication → Users.
 
 **3. Run the schema.** `backend/database/schema.sql` in the SQL editor, if you
-haven't already on this project.
+haven't already on this project. If the project was built before the daily
+voice allowance existed, `backend/database/add_voice_usage.sql` adds just that
+part rather than making you re-run the whole build. Skipping it does not fail
+quietly: voice breaks on the first heartbeat with a missing-table error,
+because the allowance is stored rather than counted in memory.
 
 ## Deploy
 
@@ -109,7 +113,10 @@ silently fail without a certificate.
 - **Rate limits are per instance.** `rate_limit.py` keeps its window in process
   memory, so two replicas allow two users' worth of spend. The `Dockerfile`
   pins `--workers 1` for the same reason. Move the counters to Redis before
-  scaling out.
+  scaling out. The daily voice allowance is the one exception: it lives in
+  Postgres, so it survives both a restart and a second replica. That is not
+  tidiness — a free instance sleeps when idle, and an in-memory daily counter
+  would reset several times a day, which is the same as having no daily limit.
 - **No spend cap on the OpenAI account itself.** The per-user limits bound one
   account's usage, not your total bill. Set a hard monthly limit in the OpenAI
   dashboard under Billing → Limits. Do this before sharing the URL.

@@ -12,3 +12,4 @@ run_backend.bat
 README.md
 DEPLOY.md
 backend/test_auth.py
+backend/test_voice_budget.py

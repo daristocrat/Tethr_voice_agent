@@ -3,7 +3,13 @@ from pydantic import BaseModel
 
 import rate_limit
 from auth import current_user_id
-from services import conversation_service, realtime_service, reflection_service, tethr_agent
+from services import (
+    conversation_service,
+    realtime_service,
+    reflection_service,
+    tethr_agent,
+    voice_budget,
+)
 
 router = APIRouter()
 
@@ -31,11 +37,36 @@ def create_voice_session(
     beyond privacy: this spends money on our API key, so an open endpoint is an
     open tab."""
     rate_limit.voice_session(user_id)
+
+    # The daily allowance is enforced here rather than in the browser, because
+    # this is the only point a client cannot skip: no token, no call. The
+    # in-call wind-down is a courtesy on top of this, not the mechanism.
+    left = voice_budget.remaining(user_id)
+    if voice_budget.enabled() and left < voice_budget.MIN_SESSION_SECONDS:
+        raise HTTPException(
+            429,
+            "That's all the talking time for today. We'll pick this up tomorrow.",
+            headers={"Retry-After": str(voice_budget.seconds_until_reset())},
+        )
+
     try:
-        instructions = tethr_agent.build_voice_instructions(user_id)
-        return realtime_service.create_ephemeral_session(instructions, voice=request.voice)
+        instructions = tethr_agent.build_voice_instructions(user_id, seconds_left=left)
+        session = realtime_service.create_ephemeral_session(instructions, voice=request.voice)
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+    # Only start the clock once there is a session to time. Doing it before the
+    # call above would charge the user for our own failures.
+    voice_budget.start(user_id)
+    return {**session, "budget": voice_budget.state(user_id, left)}
+
+
+@router.post("/voice/heartbeat")
+def voice_heartbeat(user_id: str = Depends(current_user_id)) -> dict:
+    """Called on a timer while a call is live. The server measures the interval
+    on its own clock and hands back what's left, so the browser's countdown is
+    a display of this number rather than an authority on it."""
+    return {"budget": voice_budget.state(user_id, voice_budget.beat(user_id))}
 
 
 @router.post("/voice/tool")
@@ -79,5 +110,8 @@ def end_voice_session(
     """Call this when the user hangs up. Forces a reflection pass regardless of
     the message threshold, so a short call still leaves a usable highlight
     behind for the next conversation."""
+    # Bank the final partial interval before the map entry goes away, or every
+    # call would be free for its last few seconds.
+    left = voice_budget.finish(user_id)
     background_tasks.add_task(reflection_service.reflect_in_background, user_id, True)
-    return {"ok": True}
+    return {"ok": True, "budget": voice_budget.state(user_id, left)}
